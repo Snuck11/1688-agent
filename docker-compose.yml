@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # Браузер с noVNC для ручного логина
+  # ============================================
+  browser:
+    image: browserless/chrome:latest
+    container_name: 1688-browser
+    restart: unless-stopped
+    environment:
+      - CONNECTION_TIMEOUT=600000
+      - MAX_CONCURRENT_SESSIONS=2
+      - ENABLE_DEBUGGER=true
+      - DEFAULT_LAUNCH_ARGS=["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage","--lang=zh-CN"]
+    ports:
+      - "3100:3000"   # Browserless UI
+    volumes:
+      - browser_data:/data
+      - ./browser-profile:/home/pptruser/.config/chromium
+    networks:
+      - agent-net
+
+  # ============================================
+  # Backend API (FastAPI + Playwright)
+  # ============================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: 1688-backend
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=sqlite:///data/products.db
+      - BROWSER_PROFILE_PATH=/browser-profile
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "8100:8000"
+    volumes:
+      - ./data:/app/data
+      - ./browser-profile:/browser-profile
+      - ./downloads:/app/downloads
+    depends_on:
+      - browser
+    networks:
+      - agent-net
+
+  # ============================================
+  # Frontend UI (React)
+  # ============================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: 1688-frontend
+    restart: unless-stopped
+    ports:
+      - "8101:80"
+    depends_on:
+      - backend
+    networks:
+      - agent-net
+
+  # ============================================
+  # noVNC для ручного логина в браузере
+  # ============================================
+  novnc:
+    image: theasp/novnc:latest
+    container_name: 1688-novnc
+    restart: unless-stopped
+    environment:
+      - DISPLAY_WIDTH=1920
+      - DISPLAY_HEIGHT=1080
+      - RUN_XTERM=no
+    ports:
+      - "8102:8080"
+    volumes:
+      - ./browser-profile:/root/.config/chromium
+    networks:
+      - agent-net
+
+volumes:
+  browser_data:
+
+networks:
+  agent-net:
+    driver: bridge
